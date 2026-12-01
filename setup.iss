@@ -1,6 +1,6 @@
-#define AppName "Моё наследие"
+#define AppName "Отдача"
 #define AppVersion "2"
-#define AppExe "Моё наследие.exe"
+#define AppExe "Отдача.exe"
 
 [Setup]
 AppId={{A7B3E1C4-6D20-4F5A-9C11-0E2F8B7A4D61}
@@ -24,4 +24,4 @@ Source: "выпуск\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubd
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Открыть «Моё наследие»"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "Открыть «Отдача»"; Flags: nowait postinstall skipifsilent

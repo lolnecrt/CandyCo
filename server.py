@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Окно «Моё наследие». Папки только те, что человек выбрал у себя."""
+"""Окно «Отдача». Папки только те, что человек выбрал у себя."""
 import json
 import os
 import sys
@@ -29,7 +29,7 @@ ICON = HERE / "иконка.ico"
 
 
 def config_file() -> Path:
-    base = Path(os.environ.get("APPDATA", str(Path.home()))) / "Моё наследие"
+    base = Path(os.environ.get("APPDATA", str(Path.home()))) / "Отдача"
     base.mkdir(parents=True, exist_ok=True)
     return base / "корень.txt"
 
@@ -65,7 +65,7 @@ def pick_directory() -> str:
     window = tk.Tk()
     window.withdraw()
     window.attributes("-topmost", True)
-    chosen = filedialog.askdirectory(title="Папка «Моё наследие»")
+    chosen = filedialog.askdirectory(title="Папка «Отдача»")
     window.destroy()
     return chosen or ""
 
@@ -389,7 +389,7 @@ def _fail(text: str):
         pass
     try:
         import ctypes
-        ctypes.windll.user32.MessageBoxW(0, text, "Моё наследие", 0x10)
+        ctypes.windll.user32.MessageBoxW(0, text, "Отдача", 0x10)
     except Exception:
         print(text)
 
@@ -406,7 +406,7 @@ def main():
     try:
         import webview
         window_kwargs = dict(
-            title="Моё наследие",
+            title="Отдача",
             url=url,
             width=1180,
             height=840,
