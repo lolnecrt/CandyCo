@@ -183,6 +183,53 @@
     color: var(--ink);
     font: 18px var(--font-body);
   }
+  #gate[hidden] { display: none; }
+  #home label {
+    display: block;
+    margin: 0 0 8px;
+    text-align: left;
+    font-size: 14px;
+    color: var(--mute);
+  }
+  #home .hint { margin: 0 0 18px; text-align: left; font-size: 16px; }
+  #point {
+    position: fixed;
+    z-index: 28;
+    left: 50%;
+    top: 54%;
+    transform: translate(-50%, -50%);
+    width: min(760px, calc(100vw - 48px));
+    max-height: min(74vh, 720px);
+    overflow: auto;
+    padding: 28px 32px 36px;
+    border-radius: var(--card-radius);
+    border: 1px solid var(--edge);
+    background: linear-gradient(180deg, #F7F8F8, #E4E7E9);
+    box-shadow: 0 24px 60px rgba(20, 24, 28, .28);
+  }
+  #point[hidden] { display: none; }
+  #point textarea, .drawer textarea {
+    width: 100%;
+    min-height: 88px;
+    margin: 6px 0 14px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--edge);
+    background: #fff;
+    color: var(--ink);
+    font: 18px/1.45 var(--font-body);
+    resize: vertical;
+  }
+  .checks { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+  .checks button, #point .row button, .about-form button {
+    border: 1px solid #24272B;
+    border-radius: 14px;
+    padding: 10px 16px;
+    color: #F3F4F5;
+    background: linear-gradient(#5A5E64, #34373C);
+    font: 500 15px var(--font-body);
+    cursor: pointer;
+  }
   #home .row { display: flex; gap: 12px; justify-content: center; }
   #home button {
     border: 1px solid #24272B;
@@ -501,6 +548,7 @@
     place-items: center;
     text-align: center;
   }
+  #gate[hidden] { display: none; }
   #gate.gone { opacity: 0; pointer-events: none; transition: opacity 1.4s var(--ease-out); }
   #gate h1 { font-size: 72px; margin: 0 0 28px; }
   #gate button {
@@ -615,7 +663,7 @@
   <div class="veil"></div>
   <aside class="drawer" id="view"></aside>
 </div>
-<div id="gate">
+<div id="gate" hidden>
   <div>
     <p class="mark">Отдача</p>
     <h1>Проекты</h1>
@@ -644,14 +692,16 @@
   <div class="card">
     <p class="mark">Отдача</p>
     <h1>Папка</h1>
-    <p class="lead">Назови большую папку. Внутри неё каждый элемент — своя папка и своя карточка.</p>
+    <label for="home-name">Имя новой папки</label>
     <input id="home-name" value="Моя целостность" maxlength="80">
+    <p class="hint">«Создать» делает папку с этим именем в том месте, которое ты укажешь. «Уже есть папка» открывает выбор готовой большой папки. Имя сверху тогда не нужно. Внутри большой папки каждая папка — один элемент и одна карточка.</p>
     <div class="row">
       <button type="button" id="home-create">Создать</button>
       <button type="button" id="home-pick">Уже есть папка</button>
     </div>
   </div>
 </div>
+<div id="point" hidden></div>
 <p id="clock" aria-live="polite"></p>
 <button type="button" id="relax">Расслабиться</button>
 <main class="wrap">
@@ -697,9 +747,7 @@ function draw() {
   grid.innerHTML = data.projects.map((item) => `
     <button class="plate glass-card" type="button" data-id="${esc(item.id)}">
       <span class="glass-face">
-        ${item.picture
-          ? `<img class="glass-scheme photo" src="${esc(item.picture)}" alt="">`
-          : `<img class="glass-scheme" src="${esc(item.scheme)}" alt="">`}
+        <img class="glass-scheme" src="${esc(item.scheme)}" alt="">
       </span>
       <span class="glass-title"><h2 class="name">${esc(item.title)}</h2></span>
     </button>
@@ -719,18 +767,69 @@ function draw() {
       <span>${esc(shot.caption)}</span>
     </figure>
   `).join("");
+  const checks = (item.checks || []).map((point) => `
+    <button type="button" data-n="${point.n}">${esc(point.title)}</button>
+  `).join("");
+  const body = item.hasAbout ? `
+    <p class="about">${esc(item.about)}</p>
+    ${shots ? `<div class="film">${shots}</div><div class="reel-bar" hidden><i></i></div>` : ""}
+    <h3>На чём остановились</h3>
+    <textarea id="note-now">${esc(item.now || "")}</textarea>
+    <h3>Что дальше</h3>
+    <textarea id="note-next">${esc(item.next || "")}</textarea>
+    <button class="open" type="button" id="save-notes">Записать</button>
+    <h3>Чекпоинты</h3>
+    <div class="checks">${checks}</div>
+    <button class="open" type="button" id="new-point">Новый чекпоинт</button>
+    <button class="open" type="button" id="open-folder">Открыть папку</button>
+  ` : `
+    <form class="about-form">
+      <h3>О чём эта карточка</h3>
+      <textarea id="about-text" placeholder="Коротко, что это за элемент"></textarea>
+      <button type="submit">Записать</button>
+    </form>
+  `;
   view.innerHTML = `
     <button class="back" type="button" id="back">Закрыть</button>
     <h2 class="name">${esc(item.title)}</h2>
-    <p class="about">${esc(item.about)}</p>
-    ${shots ? `<div class="film">${shots}</div><div class="reel-bar" hidden><i></i></div>` : ""}
-    <button class="open" type="button" id="open-folder">Открыть папку</button>
+    ${body}
   `;
   document.getElementById("back").onclick = closeView;
+  const aboutForm = view.querySelector(".about-form");
+  if (aboutForm) {
+    aboutForm.onsubmit = async (event) => {
+      event.preventDefault();
+      await fetch("/api/about", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, text: document.getElementById("about-text").value })
+      });
+      token = null;
+      await pull();
+      draw();
+    };
+    return;
+  }
   const film = view.querySelector(".film");
   if (film) bindReel(film);
-  const button = document.getElementById("open-folder");
-  if (button) button.onclick = () => fetch("/api/open", {
+  document.getElementById("save-notes").onclick = async () => {
+    await fetch("/api/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: item.id,
+        now: document.getElementById("note-now").value,
+        next: document.getElementById("note-next").value
+      })
+    });
+    token = null;
+    await pull();
+  };
+  document.getElementById("new-point").onclick = () => openPoint(item, 0);
+  view.querySelectorAll(".checks button").forEach((button) => {
+    button.onclick = () => openPoint(item, Number(button.dataset.n));
+  });
+  document.getElementById("open-folder").onclick = () => fetch("/api/open", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: item.id })
@@ -743,12 +842,52 @@ function draw() {
   });
 }
 
+async function openPoint(item, number) {
+  const box = document.getElementById("point");
+  box.hidden = false;
+  if (!number) {
+    box.innerHTML = `
+      <button class="back" type="button" id="point-close">Закрыть</button>
+      <h2 class="name">Новый чекпоинт</h2>
+      <p class="about">Напиши, что изменилось. После записи можно приложить файлы.</p>
+      <textarea id="point-text"></textarea>
+      <div class="row"><button type="button" id="point-save">Записать</button></div>
+    `;
+    document.getElementById("point-close").onclick = () => { box.hidden = true; };
+    document.getElementById("point-save").onclick = async () => {
+      const response = await fetch("/api/checkpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, text: document.getElementById("point-text").value })
+      });
+      const info = await response.json();
+      if (!info.ok) return;
+      box.hidden = true;
+      token = null;
+      await pull();
+      draw();
+    };
+    return;
+  }
+  const response = await fetch("/checkpoint/" + encodeURIComponent(item.id) + "/" + number, { cache: "no-store" });
+  const point = await response.json();
+  const files = (point.files || []).map((file) => `<p><a href="${esc(file.url)}">${esc(file.name)}</a></p>`).join("");
+  box.innerHTML = `
+    <button class="back" type="button" id="point-close">Закрыть</button>
+    <h2 class="name">Чекпоинт ${point.n}</h2>
+    <p class="about">${esc(point.text || "")}</p>
+    ${files}
+  `;
+  document.getElementById("point-close").onclick = () => { box.hidden = true; };
+}
+
 async function pull() {
   try {
     const response = await fetch("/api/projects", { cache: "no-store" });
     const next = await response.json();
     if (next.needRoot) {
       document.getElementById("home").hidden = false;
+      document.getElementById("gate").hidden = true;
       live.textContent = "папка ещё не выбрана";
       return;
     }
@@ -986,6 +1125,7 @@ function closePicture() {
 
 function closeView() {
   closePicture();
+  document.getElementById("point").hidden = true;
   openId = null;
   draw();
 }
@@ -1190,9 +1330,9 @@ async function saveRoot(action) {
   const info = await response.json();
   if (!info.ok) return;
   document.getElementById("home").hidden = true;
-  token = null;
-  await pull();
-  settleCards();
+  const gate = document.getElementById("gate");
+  gate.hidden = false;
+  gate.classList.remove("gone");
 }
 document.getElementById("home-create").onclick = () => saveRoot("create");
 document.getElementById("home-pick").onclick = () => saveRoot("pick");
@@ -1245,20 +1385,7 @@ window.addEventListener("resize", () => {
   if (!document.body.classList.contains("loose") || !document.body.classList.contains("arranged")) return;
   clearTimeout(layoutResizeTimer);
   layoutResizeTimer = setTimeout(() => {
-    if (openId) return;
-    if (!document.body.classList.contains("relax")) {
-      refreshLooseCards(false, true);
-      return;
-    }
-    const floor = cardTopFloor();
-    bodies.forEach((body, id) => {
-      if (body.y < floor) body.y = floor;
-      const plate = grid.querySelector('.plate[data-id="' + id + '"]');
-      if (plate) {
-        plate.style.left = body.x + "px";
-        plate.style.top = body.y + "px";
-      }
-    });
+    refreshLooseCards(false, true);
   }, 160);
 });
 document.getElementById("relax").onclick = (event) => {
@@ -1388,8 +1515,26 @@ function bindPageBar() {
 }
 
 bindPageBar();
-pull();
-setInterval(pull, 3000);
+async function boot() {
+  const gate = document.getElementById("gate");
+  const home = document.getElementById("home");
+  try {
+    const info = await (await fetch("/api/root", { cache: "no-store" })).json();
+    if (!info.path) {
+      gate.hidden = true;
+      home.hidden = false;
+      return;
+    }
+    home.hidden = true;
+    gate.hidden = false;
+  } catch (error) {
+    live.textContent = "не вижу программу";
+  }
+}
+boot();
+setInterval(() => {
+  if (document.body.classList.contains("arranged")) pull();
+}, 3000);
 let uiStamp = "";
 async function watchUi() {
   try {

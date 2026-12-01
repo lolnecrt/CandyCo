@@ -2,6 +2,7 @@
 """Окно «Отдача». Папки только те, что человек выбрал у себя."""
 import json
 import os
+import shutil
 import sys
 import threading
 from datetime import datetime
@@ -86,7 +87,7 @@ def safe_child(name: str) -> Path | None:
 
 def walk_files(folder: Path):
     for dirpath, dirnames, filenames in os.walk(folder):
-        dirnames[:] = [name for name in dirnames if not name.startswith(".")]
+        dirnames[:] = [name for name in dirnames if not name.startswith(".") and name != "версии"]
         for name in filenames:
             if name.startswith("."):
                 continue
@@ -146,10 +147,33 @@ def summary(counts: dict) -> str:
     return "Внутри: " + ", ".join(parts) + "."
 
 
+def read_note(folder: Path, name: str) -> str:
+    file = folder / name
+    if not file.is_file():
+        return ""
+    return file.read_text(encoding="utf-8", errors="replace").strip()
+
+
+def version_numbers(folder: Path) -> list[int]:
+    root = folder / "версии"
+    if not root.is_dir():
+        return []
+    numbers = []
+    for item in root.iterdir():
+        if item.is_dir() and item.name.isdigit():
+            numbers.append(int(item.name))
+    return sorted(numbers)
+
+
+def version_title(folder: Path, number: int) -> str:
+    text = read_note(folder / "версии" / str(number), "текст.txt")
+    line = text.split("\n", 1)[0].strip()
+    return line[:48] if line else f"Чекпоинт {number}"
+
+
 def project_row(folder: Path):
     counts = kind_counts(folder)
-    image = first_image(folder)
-    text = note_text(folder) or summary(counts)
+    text = note_text(folder)
     shots = []
     for path in sorted(walk_files(folder), key=lambda item: item.name.lower()):
         if path.suffix.lower() not in IMAGES:
@@ -159,12 +183,19 @@ def project_row(folder: Path):
         if len(shots) == 12:
             break
     stamp = folder.stat().st_mtime
+    checks = [
+        {"n": number, "title": version_title(folder, number)}
+        for number in version_numbers(folder)
+    ]
     return {
         "id": folder.name,
         "title": folder.name,
-        "about": text,
-        "picture": f"/media/{quote(folder.name)}" if image else "",
-        "scheme": "" if image else f"/scheme/{quote(folder.name)}",
+        "about": text or summary(counts),
+        "hasAbout": bool(text),
+        "now": read_note(folder, "сейчас.txt"),
+        "next": read_note(folder, "дальше.txt"),
+        "checks": checks,
+        "scheme": f"/scheme/{quote(folder.name)}",
         "shots": [
             {"file": f"/shot/{quote(folder.name)}/{quote(shot['file'])}", "caption": shot["caption"]}
             for shot in shots
@@ -192,33 +223,91 @@ def snapshot():
     }
 
 
+def checkpoint_dir(folder: Path, number: int) -> Path | None:
+    if number < 1:
+        return None
+    path = (folder / "версии" / str(number)).resolve()
+    try:
+        path.relative_to(folder.resolve())
+    except ValueError:
+        return None
+    if not path.is_dir():
+        return None
+    return path
+
+
+def checkpoint_payload(folder: Path, number: int):
+    path = checkpoint_dir(folder, number)
+    if path is None:
+        return None
+    files = []
+    for item in sorted(path.iterdir(), key=lambda entry: entry.name.lower()):
+        if not item.is_file() or item.name == "текст.txt":
+            continue
+        files.append({
+            "name": item.name,
+            "url": f"/version/{quote(folder.name)}/{number}/{quote(item.name)}",
+        })
+    return {"n": number, "text": read_note(path, "текст.txt"), "files": files}
+
+
+def save_checkpoint(folder: Path, text: str, sources: list[str]) -> int:
+    number = (version_numbers(folder)[-1] + 1) if version_numbers(folder) else 1
+    dest = folder / "версии" / str(number)
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "текст.txt").write_text(text.strip(), encoding="utf-8")
+    for raw in sources:
+        src = Path(raw)
+        if src.is_file():
+            shutil.copy2(src, dest / src.name)
+    return number
+
+
+def pick_files() -> list[str]:
+    import tkinter as tk
+    from tkinter import filedialog
+
+    window = tk.Tk()
+    window.withdraw()
+    window.attributes("-topmost", True)
+    chosen = filedialog.askopenfilenames(title="Файлы чекпоинта")
+    window.destroy()
+    return list(chosen)
+
+
 def scheme_svg(folder: Path) -> bytes:
     counts = kind_counts(folder)
-    marks = [
-        ("image", counts["image"], "80,70"),
-        ("text", counts["text"], "180,70"),
-        ("audio", counts["audio"], "80,150"),
-        ("video", counts["video"], "180,150"),
+    ink = "#1C2026"
+    parts = [
+        f'<path d="M40 48h180" fill="none" stroke="{ink}" stroke-width="1.4"/>',
+        f'<path d="M48 78c28-16 40 16 68 0s40 16 68 0 36-14 56 0" fill="none" stroke="{ink}" stroke-width="1.5"/>',
     ]
-    circles = []
-    for _key, count, center in marks:
-        x, y = center.split(",")
-        radius = 8 + min(count, 8) * 3
-        opacity = 0.35 if count == 0 else 0.9
-        circles.append(
-            f'<circle cx="{x}" cy="{y}" r="{radius}" fill="none" stroke="#E7EBF0" '
-            f'stroke-width="1.6" stroke-opacity="{opacity}"/>'
-        )
-        if count:
-            circles.append(
-                f'<text x="{x}" y="{int(y) + 4}" text-anchor="middle" '
-                f'font-family="Cormorant, serif" font-size="12" fill="#E7EBF0">{count}</text>'
-            )
-    body = "\n".join(circles)
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 220">'
-        f"{body}</svg>"
-    )
+    if counts["text"]:
+        parts.append(f'<path d="M46 112h70M46 126h54M46 140h62" fill="none" stroke="{ink}" stroke-width="1.3"/>')
+    if counts["image"]:
+        parts.append(f'<rect x="150" y="108" width="62" height="40" fill="none" stroke="{ink}" stroke-width="1.4"/>')
+    if counts["audio"]:
+        parts.append(f'<circle cx="70" cy="176" r="16" fill="none" stroke="{ink}" stroke-width="1.4"/>')
+    if counts["video"]:
+        parts.append(f'<path d="M150 164h48v28h-48zM198 172l22 8v-16z" fill="none" stroke="{ink}" stroke-width="1.3"/>')
+    body = "\n".join(parts)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 210">{body}</svg>'.encode("utf-8")
+    counts = kind_counts(folder)
+    ink = "#1C2026"
+    parts = [
+        f'<path d="M40 48h180" fill="none" stroke="{ink}" stroke-width="1.4"/>',
+        f'<path d="M48 78c28-16 40 16 68 0s40 16 68 0 36-14 56 0" fill="none" stroke="{ink}" stroke-width="1.5"/>',
+    ]
+    if counts["text"]:
+        parts.append(f'<path d="M46 112h70M46 126h54M46 140h62" fill="none" stroke="{ink}" stroke-width="1.3"/>')
+    if counts["image"]:
+        parts.append(f'<rect x="150" y="108" width="62" height="40" fill="none" stroke="{ink}" stroke-width="1.4"/>')
+    if counts["audio"]:
+        parts.append(f'<circle cx="70" cy="176" r="16" fill="none" stroke="{ink}" stroke-width="1.4"/>')
+    if counts["video"]:
+        parts.append(f'<path d="M150 164h48v28h-48zM198 172l22 8v-16z" fill="none" stroke="{ink}" stroke-width="1.3"/>')
+    body = "\n".join(parts)
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 210">{body}</svg>'
     return svg.encode("utf-8")
 
 
@@ -253,6 +342,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             self.send_bytes(scheme_svg(folder), "image/svg+xml")
+            return
+        if path.startswith("/checkpoint/"):
+            rest = path[len("/checkpoint/"):]
+            if "/" not in rest:
+                self.send_error(404)
+                return
+            name, number = rest.split("/", 1)
+            folder = safe_child(name)
+            payload = checkpoint_payload(folder, int(number)) if folder and number.isdigit() else None
+            if payload is None:
+                self.send_error(404)
+                return
+            self.send_json(payload)
+            return
+        if path.startswith("/version/"):
+            rest = path[len("/version/"):]
+            bits = rest.split("/", 2)
+            if len(bits) != 3 or not bits[1].isdigit():
+                self.send_error(404)
+                return
+            folder = safe_child(bits[0])
+            version = checkpoint_dir(folder, int(bits[1])) if folder else None
+            file = safe_named(version, bits[2]) if version else None
+            if file is None:
+                self.send_error(404)
+                return
+            self.send_bytes(file.read_bytes(), "application/octet-stream")
             return
         if path.startswith("/media/"):
             folder = safe_child(path[len("/media/"):])
@@ -339,6 +455,33 @@ class Handler(BaseHTTPRequestHandler):
             os.startfile(folder)
             self.send_json({"ok": True})
             return
+        if route == "/api/about":
+            folder = safe_child(str(payload.get("id", "")))
+            text = str(payload.get("text", "")).strip()
+            if folder is None or not text:
+                self.send_json({"ok": False}, 400)
+                return
+            (folder / "о.txt").write_text(text, encoding="utf-8")
+            self.send_json({"ok": True})
+            return
+        if route == "/api/notes":
+            folder = safe_child(str(payload.get("id", "")))
+            if folder is None:
+                self.send_json({"ok": False}, 400)
+                return
+            (folder / "сейчас.txt").write_text(str(payload.get("now", "")).strip(), encoding="utf-8")
+            (folder / "дальше.txt").write_text(str(payload.get("next", "")).strip(), encoding="utf-8")
+            self.send_json({"ok": True})
+            return
+        if route == "/api/checkpoint":
+            folder = safe_child(str(payload.get("id", "")))
+            text = str(payload.get("text", "")).strip()
+            if folder is None or not text:
+                self.send_json({"ok": False}, 400)
+                return
+            number = save_checkpoint(folder, text, pick_files())
+            self.send_json({"ok": True, "n": number})
+            return
         self.send_error(404)
 
 
@@ -364,6 +507,19 @@ def safe_image(folder: Path, rel: str) -> Path | None:
     except ValueError:
         return None
     if not path.is_file() or path.suffix.lower() not in IMAGES:
+        return None
+    return path
+
+
+def safe_named(folder: Path, name: str) -> Path | None:
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    path = (folder / name).resolve()
+    try:
+        path.relative_to(folder.resolve())
+    except ValueError:
+        return None
+    if not path.is_file():
         return None
     return path
 
