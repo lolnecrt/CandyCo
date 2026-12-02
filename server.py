@@ -3,15 +3,19 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
+import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
-VERSION = "2"
+VERSION = "3"
 PORT = 8788
+VERSION_URL = "https://raw.githubusercontent.com/lolnecrt/CandyCo/main/VERSION"
+SETUP_URL = "https://raw.githubusercontent.com/lolnecrt/CandyCo/main/Setup.exe"
 IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 TEXTS = {".txt", ".md"}
 AUDIO = {".mp3", ".wav", ".ogg", ".flac"}
@@ -275,6 +279,47 @@ def pick_files() -> list[str]:
     return list(chosen)
 
 
+def local_version() -> int:
+    file = HERE / "VERSION"
+    try:
+        return int(file.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def update_status() -> dict:
+    local = local_version()
+    remote = None
+    try:
+        with urllib.request.urlopen(VERSION_URL, timeout=4) as response:
+            remote = int(response.read().decode("utf-8").strip())
+    except (OSError, ValueError):
+        remote = None
+    return {
+        "local": local,
+        "remote": remote if remote is not None else local,
+        "update": remote is not None and remote > local,
+    }
+
+
+def launch_update():
+    dest = Path(os.environ.get("TEMP", ".")) / "Otdacha-Setup.exe"
+    urllib.request.urlretrieve(SETUP_URL, dest)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        [
+            "powershell",
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            f"Start-Sleep -Seconds 2; Start-Process -FilePath '{dest}' -ArgumentList '/SILENT'",
+        ],
+        creationflags=flags,
+    )
+    threading.Timer(0.4, lambda: os._exit(0)).start()
+
+
 def scheme_svg(folder: Path) -> bytes:
     counts = kind_counts(folder)
     ink = "#1C2026"
@@ -332,6 +377,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/root":
             root = load_root()
             self.send_json({"path": "" if root is None else str(root), "name": "" if root is None else root.name})
+            return
+        if path == "/api/update":
+            self.send_json(update_status())
             return
         if path == "/api/projects":
             self.send_json(snapshot())
@@ -446,6 +494,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "path": str(path), "name": path.name})
                 return
             self.send_json({"ok": False}, 400)
+            return
+        if route == "/api/update":
+            if not update_status()["update"]:
+                self.send_json({"ok": False})
+                return
+            try:
+                launch_update()
+            except OSError:
+                self.send_json({"ok": False}, 400)
+                return
+            self.send_json({"ok": True})
             return
         if route == "/api/open":
             folder = safe_child(str(payload.get("id", "")))

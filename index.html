@@ -635,7 +635,21 @@
   body.loose:not(.relax) .plate:hover { transform: translateY(-1px); }
   body.loose:not(.relax) .plate:active { transform: translateY(2px) scale(.985); }
   body.loose .glass-title .name { font-size: 20px; }
-  #relax {
+  #update {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 50;
+    border: 1px solid #24272B;
+    border-radius: 14px;
+    padding: 12px 18px;
+    color: #F3F4F5;
+    background: linear-gradient(#5A5E64, #34373C);
+    box-shadow: 0 3px 0 #1E2023, inset 0 1px 0 rgba(255,255,255,.28);
+    font: 500 16px var(--font-body);
+    cursor: pointer;
+  }
+  #update[hidden] { display: none; }
     display: none;
     position: fixed;
     left: 22px;
@@ -703,6 +717,7 @@
 </div>
 <div id="point" hidden></div>
 <p id="clock" aria-live="polite"></p>
+<button type="button" id="update" hidden>Есть обновление</button>
 <button type="button" id="relax">Расслабиться</button>
 <main class="wrap">
   <header>
@@ -1531,6 +1546,18 @@ async function boot() {
     live.textContent = "не вижу программу";
   }
 }
+async function lookForUpdate() {
+  try {
+    const info = await (await fetch("/api/update", { cache: "no-store" })).json();
+    document.getElementById("update").hidden = !info.update;
+  } catch (error) {}
+}
+document.getElementById("update").onclick = async () => {
+  const button = document.getElementById("update");
+  button.textContent = "Обновляю";
+  await fetch("/api/update", { method: "POST" });
+};
+lookForUpdate();
 boot();
 setInterval(() => {
   if (document.body.classList.contains("arranged")) pull();
