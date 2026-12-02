@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
-VERSION = "3"
+VERSION = "4"
 PORT = 8788
 VERSION_URL = "https://raw.githubusercontent.com/lolnecrt/CandyCo/main/VERSION"
 SETUP_URL = "https://raw.githubusercontent.com/lolnecrt/CandyCo/main/Setup.exe"
@@ -63,14 +63,22 @@ def clean_name(name: str) -> str:
     return name[:80]
 
 
-def pick_directory() -> str:
+def desktop_dir() -> str:
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 0, None, 0, buffer) == 0 and buffer.value:
+        return buffer.value
+    return str(Path.home() / "Desktop")
+
+
+def pick_directory(title: str) -> str:
     import tkinter as tk
     from tkinter import filedialog
 
     window = tk.Tk()
     window.withdraw()
     window.attributes("-topmost", True)
-    chosen = filedialog.askdirectory(title="Папка «Отдача»")
+    chosen = filedialog.askdirectory(title=title, initialdir=desktop_dir(), mustexist=True)
     window.destroy()
     return chosen or ""
 
@@ -468,7 +476,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/root":
             action = str(payload.get("action", ""))
             if action == "pick":
-                chosen = pick_directory()
+                chosen = pick_directory("Выбери большую папку")
                 if not chosen:
                     self.send_json({"ok": False, "cancel": True})
                     return
@@ -484,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not name:
                     self.send_json({"ok": False, "error": "нужно имя"}, 400)
                     return
-                parent = pick_directory()
+                parent = pick_directory("Куда положить папку")
                 if not parent:
                     self.send_json({"ok": False, "cancel": True})
                     return

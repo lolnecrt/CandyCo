@@ -191,7 +191,21 @@
     font-size: 14px;
     color: var(--mute);
   }
-  #home .hint { margin: 0 0 18px; text-align: left; font-size: 16px; }
+  #empty {
+    position: fixed;
+    left: 50%;
+    top: 46%;
+    z-index: 2;
+    width: min(560px, calc(100% - 64px));
+    transform: translate(-50%, -50%);
+    margin: 0;
+    text-align: center;
+    font-size: 22px;
+    line-height: 1.45;
+    color: var(--ink);
+    pointer-events: none;
+  }
+  #empty[hidden] { display: none; }
   #point {
     position: fixed;
     z-index: 28;
@@ -716,6 +730,7 @@
   </div>
 </div>
 <div id="point" hidden></div>
+<p id="empty" hidden>Внутри большой папки сделай отдельные папки. Каждая станет карточкой. В папку можно положить картинки и файл о.txt с коротким рассказом.</p>
 <p id="clock" aria-live="polite"></p>
 <button type="button" id="update" hidden>Есть обновление</button>
 <button type="button" id="relax">Расслабиться</button>
@@ -903,6 +918,7 @@ async function pull() {
     if (next.needRoot) {
       document.getElementById("home").hidden = false;
       document.getElementById("gate").hidden = true;
+      document.getElementById("empty").hidden = true;
       live.textContent = "папка ещё не выбрана";
       return;
     }
@@ -910,6 +926,7 @@ async function pull() {
     live.textContent = next.projects.length
       ? "элементы на месте · " + next.when
       : "в большой папке пока нет элементов";
+    document.getElementById("empty").hidden = next.projects.length > 0 || !document.body.classList.contains("arranged");
     if (next.token !== token || !data) {
       token = next.token;
       data = next;
