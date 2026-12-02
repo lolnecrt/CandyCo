@@ -661,14 +661,21 @@
     background: linear-gradient(#5A5E64, #34373C);
     box-shadow: 0 3px 0 #1E2023, inset 0 1px 0 rgba(255,255,255,.28);
     font: 500 16px var(--font-body);
+    white-space: nowrap;
     cursor: pointer;
   }
   #update[hidden] { display: none; }
+  #dock {
     display: none;
     position: fixed;
     left: 22px;
     bottom: 22px;
     z-index: 32;
+    gap: 10px;
+    align-items: center;
+  }
+  body.loose #dock { display: flex; }
+  #relax, #reset {
     border: 1px solid #24272B;
     border-radius: 14px;
     padding: 12px 18px;
@@ -676,9 +683,9 @@
     background: linear-gradient(#5A5E64, #34373C);
     box-shadow: 0 3px 0 #1E2023, inset 0 1px 0 rgba(255,255,255,.28);
     font: 500 16px var(--font-body);
+    white-space: nowrap;
     cursor: pointer;
   }
-  body.loose #relax { display: block; }
   body.relax #relax {
     color: #1E2126;
     background: linear-gradient(#F4F5F6, #D7DADF);
@@ -733,7 +740,10 @@
 <p id="empty" hidden>Внутри большой папки сделай отдельные папки. Каждая станет карточкой. В папку можно положить картинки и файл о.txt с коротким рассказом.</p>
 <p id="clock" aria-live="polite"></p>
 <button type="button" id="update" hidden>Есть обновление</button>
-<button type="button" id="relax">Расслабиться</button>
+<div id="dock">
+  <button type="button" id="relax">Расслабиться</button>
+  <button type="button" id="reset">Сброс</button>
+</div>
 <main class="wrap">
   <header>
     <div>
@@ -1569,10 +1579,78 @@ async function lookForUpdate() {
     document.getElementById("update").hidden = !info.update;
   } catch (error) {}
 }
+function paintUpdate(info) {
+  const button = document.getElementById("update");
+  if (info.phase === "error") {
+    button.textContent = "Не вышло";
+    button.dataset.busy = "";
+    return;
+  }
+  if (info.phase === "install") {
+    button.textContent = "Ставлю, сейчас откроется";
+    return;
+  }
+  const total = info.total || 0;
+  if (total > 0) {
+    const pct = Math.min(100, Math.round((info.received || 0) * 100 / total));
+    button.textContent = "Скачиваю " + pct + "%";
+    return;
+  }
+  button.textContent = "Скачиваю";
+}
 document.getElementById("update").onclick = async () => {
   const button = document.getElementById("update");
-  button.textContent = "Обновляю";
-  await fetch("/api/update", { method: "POST" });
+  if (button.dataset.busy === "1") return;
+  button.dataset.busy = "1";
+  button.textContent = "Скачиваю";
+  let data = { ok: false };
+  try {
+    const response = await fetch("/api/update", { method: "POST" });
+    data = await response.json();
+  } catch (error) {
+    data = { ok: false };
+  }
+  if (!data.ok) {
+    button.textContent = "Не вышло";
+    button.dataset.busy = "";
+    return;
+  }
+  const timer = setInterval(async () => {
+    try {
+      const info = await (await fetch("/api/update", { cache: "no-store" })).json();
+      paintUpdate(info);
+      if (info.phase === "error") clearInterval(timer);
+    } catch (error) {}
+  }, 300);
+};
+let resetArmed = false;
+let resetTimer = 0;
+document.getElementById("reset").onclick = async (event) => {
+  event.stopPropagation();
+  const button = document.getElementById("reset");
+  if (!resetArmed) {
+    resetArmed = true;
+    button.textContent = "Точно сбросить?";
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => {
+      resetArmed = false;
+      button.textContent = "Сброс";
+    }, 4000);
+    return;
+  }
+  clearTimeout(resetTimer);
+  resetArmed = false;
+  try {
+    const response = await fetch("/api/root", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reset" }),
+    });
+    const data = await response.json();
+    if (data.ok) location.reload();
+  } catch (error) {
+    button.textContent = "Сброс";
+  }
 };
 lookForUpdate();
 boot();

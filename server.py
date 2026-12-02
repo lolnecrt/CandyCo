@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
-VERSION = "4"
+VERSION = "5"
 PORT = 8788
 VERSION_URL = "https://raw.githubusercontent.com/lolnecrt/CandyCo/main/VERSION"
 SETUP_URL = "https://raw.githubusercontent.com/lolnecrt/CandyCo/main/Setup.exe"
@@ -54,6 +54,14 @@ def load_root() -> Path | None:
 
 def save_root(path: Path):
     config_file().write_text(str(path.resolve()), encoding="utf-8")
+
+
+def forget_root():
+    file = config_file()
+    try:
+        file.unlink()
+    except OSError:
+        pass
 
 
 def clean_name(name: str) -> str:
@@ -295,37 +303,86 @@ def local_version() -> int:
         return 0
 
 
+UPDATE = {"phase": "idle", "received": 0, "total": 0}
+UPDATE_LOCK = threading.Lock()
+
+
+def update_snapshot() -> dict:
+    with UPDATE_LOCK:
+        return dict(UPDATE)
+
+
 def update_status() -> dict:
     local = local_version()
+    snap = update_snapshot()
     remote = None
-    try:
-        with urllib.request.urlopen(VERSION_URL, timeout=4) as response:
-            remote = int(response.read().decode("utf-8").strip())
-    except (OSError, ValueError):
-        remote = None
+    if snap["phase"] not in ("download", "install"):
+        try:
+            with urllib.request.urlopen(VERSION_URL, timeout=4) as response:
+                remote = int(response.read().decode("utf-8").strip())
+        except (OSError, ValueError):
+            remote = None
+    busy = snap["phase"] in ("download", "install", "error")
     return {
         "local": local,
         "remote": remote if remote is not None else local,
-        "update": remote is not None and remote > local,
+        "update": busy or (remote is not None and remote > local),
+        "phase": snap["phase"],
+        "received": snap["received"],
+        "total": snap["total"],
     }
 
 
-def launch_update():
+def ps_quote(path: Path) -> str:
+    return str(path).replace("'", "''")
+
+
+def download_update():
     dest = Path(os.environ.get("TEMP", ".")) / "Otdacha-Setup.exe"
-    urllib.request.urlretrieve(SETUP_URL, dest)
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.Popen(
-        [
-            "powershell",
-            "-NoProfile",
-            "-WindowStyle",
-            "Hidden",
-            "-Command",
-            f"Start-Sleep -Seconds 2; Start-Process -FilePath '{dest}' -ArgumentList '/SILENT'",
-        ],
-        creationflags=flags,
+
+    def hook(count, block, total):
+        received = count * block
+        with UPDATE_LOCK:
+            UPDATE["received"] = received
+            UPDATE["total"] = total if total and total > 0 else 0
+
+    try:
+        urllib.request.urlretrieve(SETUP_URL, dest, reporthook=hook)
+    except OSError:
+        with UPDATE_LOCK:
+            UPDATE["phase"] = "error"
+            UPDATE["received"] = 0
+            UPDATE["total"] = 0
+        return
+    app = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Отдача" / "Отдача.exe"
+    command = (
+        "Start-Sleep -Seconds 2; "
+        f"Start-Process -FilePath '{ps_quote(dest)}' -ArgumentList '/SILENT' -Wait; "
+        f"Start-Process -FilePath '{ps_quote(app)}'"
     )
-    threading.Timer(0.4, lambda: os._exit(0)).start()
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", command],
+            creationflags=flags,
+        )
+    except OSError:
+        with UPDATE_LOCK:
+            UPDATE["phase"] = "error"
+        return
+    with UPDATE_LOCK:
+        UPDATE["phase"] = "install"
+    threading.Timer(1.2, lambda: os._exit(0)).start()
+
+
+def launch_update():
+    with UPDATE_LOCK:
+        if UPDATE["phase"] in ("download", "install"):
+            return
+        UPDATE["phase"] = "download"
+        UPDATE["received"] = 0
+        UPDATE["total"] = 0
+    threading.Thread(target=download_update, daemon=True).start()
 
 
 def scheme_svg(folder: Path) -> bytes:
@@ -475,6 +532,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == "/api/root":
             action = str(payload.get("action", ""))
+            if action == "reset":
+                forget_root()
+                self.send_json({"ok": True})
+                return
             if action == "pick":
                 chosen = pick_directory("Выбери большую папку")
                 if not chosen:

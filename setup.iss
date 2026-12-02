@@ -1,5 +1,5 @@
 #define AppName "Отдача"
-#define AppVersion "2"
+#define AppVersion "5"
 #define AppExe "Отдача.exe"
 
 [Setup]
